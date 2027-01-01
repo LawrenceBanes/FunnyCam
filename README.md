@@ -1,19 +1,11 @@
 # FunnyCam
 
-A private, face-tracked iPhone camera prototype. Tap multiple effects to layer them, tap again to remove them, and use Clear to reset. The shutter saves a still to Photos. No Snapchat account or network service is used.
+iPhone staging prototype using Snap Camera Kit. Adult testing only. This branch replaces the original sticker renderer with Snap’s camera, Lens carousel and capture UI.
 
-## Build
+1. Build with Xcode or sign the unsigned IPA from Actions for your device.
+2. In My Lenses, open the Camera Kit app and select iOS. Copy the Demo Lens Group ID and Staging API Token into the app on your device. Keep tokens out of the repository, issues and CI.
+3. Tap Open camera and follow the permission and Snap consent prompts. Tap a Lens in the carousel. Tap the shutter for a photo or hold for video. The gear returns to setup.
 
-Open FunnyCam.xcodeproj in Xcode on macOS. Select the FunnyCam target, choose your signing team and change the bundle identifier to one you own. Run on a physical iPhone with face tracking support. The deployment target is iOS 17. Grant camera and Photos add permission when prompted.
+The token is stored in the device Keychain and the group ID in app preferences. Camera Kit connects to Snap. Staging is watermarked and loads one Lens at a time from the configured group. Available effects depend on the group. This does not provide the full Snapchat catalog.
 
-The simulator cannot validate the camera. A free Apple development team may require periodic re-signing. For Linux development, edit the source locally and build/sign on a Mac or authorized macOS CI runner. A Linux build cannot produce a signed iOS app.
-
-## Prototype scope
-
-There are 24 independently selectable effects. Several use simple 3D shapes and others use emoji textures attached to the tracked face. Layers may overlap, particularly when effects occupy the same facial region. Effects are positioned using approximate face coordinates. This prototype does not implement real facial mesh warping, video recording, a rear camera, or multi-face tracking. It is a starting point for testing on device.
-
-The app uses ARKit and SceneKit, and requires a supported device. Apple's frameworks are subject to change. This source was checked for project structure on Linux; an Xcode build and physical-device test are still needed.
-
-## GitHub Actions
-
-The included .github/workflows/ios-build.yml builds an unsigned device IPA on a macOS runner. Put the *contents* of this directory at the repository root, including the hidden .github folder. Run “Build FunnyCam iOS” from the Actions tab or push a matching change. Download the FunnyCam-unsigned artifact after a successful run. The artifact contains an unsigned IPA that must be signed before installation. GitHub Actions availability and billing depend on the repository and account plan.
+Before use by children in the US, complete [Snap’s under-13 requirements](https://developers.snap.com/camera-kit/app-review/terms-of-service-notice). This staging build does not implement that additional notice flow.

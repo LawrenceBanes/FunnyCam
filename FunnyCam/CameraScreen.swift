@@ -1,150 +1,70 @@
 import SwiftUI
-import ARKit
-import Photos
+import SCSDKCameraKit
+import SCSDKCameraKitReferenceUI
 
 struct CameraScreen: View {
-    @State private var selected: Set<Effect> = []
-    @State private var camera = CameraController()
-    @State private var status = ""
-
+    @AppStorage("demoGroup") private var group = ""
+    @State private var token = LocalToken.read()
+    @State private var showingCamera = false
+    @State private var storageWarning = false
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if ARFaceTrackingConfiguration.isSupported {
-                FaceCamera(controller: camera, effects: selected)
-                    .ignoresSafeArea()
-                VStack {
-                    HStack {
-                        Text("FunnyCam").font(.headline)
-                        Spacer()
-                        Button("Clear") { selected.removeAll() }
-                            .disabled(selected.isEmpty)
-                    }
-                    .padding()
-                    .background(.ultraThinMaterial)
-                    Spacer()
-                    if !status.isEmpty {
-                        Text(status).font(.caption).padding(8)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(Effect.allCases) { effect in
-                                Button {
-                                    if selected.contains(effect) { selected.remove(effect) }
-                                    else { selected.insert(effect) }
-                                } label: {
-                                    VStack(spacing: 4) {
-                                        Text(effect.icon).font(.system(size: 29))
-                                        Text(effect.rawValue).font(.caption2)
-                                    }
-                                    .frame(width: 72, height: 62)
-                                    .background(selected.contains(effect) ? Color.purple : Color.black.opacity(0.55),
-                                                in: RoundedRectangle(cornerRadius: 14))
-                                    .overlay(RoundedRectangle(cornerRadius: 14)
-                                        .stroke(selected.contains(effect) ? Color.white : .clear, lineWidth: 2))
-                                }
-                                .foregroundStyle(.white)
-                                .accessibilityAddTraits(selected.contains(effect) ? .isSelected : [])
-                            }
-                        }.padding(.horizontal)
-                    }
-                    Button {
-                        camera.takePhoto { image in
-                            guard let image else { status = "Camera not ready"; return }
-                            save(image)
-                        }
-                    } label: {
-                        Circle().fill(.white).frame(width: 60, height: 60)
-                            .padding(5)
-                            .overlay(Circle().stroke(.white, lineWidth: 2))
-                    }
-                    .accessibilityLabel("Take photo")
-                    .padding(.bottom, 12)
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Demo Lens Group ID", text: $group)
+                    SecureField("Staging API Token", text: $token)
+                } header: {
+                    Text("Snap Camera Kit • iOS")
+                } footer: {
+                    Text("Copy both values from My Lenses. The token stays in this device’s Keychain. Staging uses a watermark and needs internet to fetch Lenses.")
                 }
-            } else {
-                Text("Face tracking is unavailable on this device.")
-                    .foregroundStyle(.white).padding()
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                Section {
+                    Button("Open camera", systemImage: "camera.fill") {
+                        group = group.trimmingCharacters(in: .whitespacesAndNewlines)
+                        token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if LocalToken.save(token) { showingCamera = true }
+                        else { storageWarning = true }
+                    }
+                    .disabled([group,token].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || $0.contains("…") || $0.contains("...") })
+                    Button("Forget setup", role: .destructive) {
+                        LocalToken.clear()
+                        token = ""
+                        group = ""
+                    }
+                } footer: {
+                    Text("Adult testing only. Complete Snap’s under-13 setup before children use this integration.")
+                }
             }
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    private func save(_ image: UIImage) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { permission in
-            guard permission == .authorized || permission == .limited else {
-                DispatchQueue.main.async { status = "Photos access denied" }
-                return
-            }
-            PHPhotoLibrary.shared().performChanges({
-                PHAssetChangeRequest.creationRequestForAsset(from: image)
-            }) { success, _ in
-                DispatchQueue.main.async { status = success ? "Saved to Photos" : "Could not save photo" }
+            .navigationTitle("FunnyCam")
+            .alert("Keychain unavailable", isPresented: $storageWarning) {
+                Button("Continue this time") { showingCamera = true }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("The token could not be saved on this device.") }
+            .fullScreenCover(isPresented: $showingCamera) {
+                SnapCamera(token: token, group: group)
+                    .ignoresSafeArea()
+                    .overlay(alignment: .topLeading) {
+                        Button { showingCamera = false } label: {
+                            Image(systemName: "gearshape.fill").padding(12)
+                                .background(.black.opacity(0.65), in: Circle())
+                        }.foregroundStyle(.white).padding(8).accessibilityLabel("Camera setup")
+                    }
             }
         }
     }
 }
 
-final class CameraController {
-    weak var view: ARSCNView?
-    func takePhoto(_ completion: @escaping (UIImage?) -> Void) {
-        guard let view, view.session.currentFrame != nil else { completion(nil); return }
-        completion(view.snapshot())
-    }
-}
+private struct SnapCamera: UIViewControllerRepresentable {
+    let token: String
+    let group: String
 
-struct FaceCamera: UIViewRepresentable {
-    let controller: CameraController
-    let effects: Set<Effect>
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeUIView(context: Context) -> ARSCNView {
-        let view = ARSCNView(frame: .zero)
-        view.delegate = context.coordinator
-        view.automaticallyUpdatesLighting = false
-        view.scene = SCNScene()
-        context.coordinator.view = view
-        context.coordinator.effects = effects
-        controller.view = view
-        view.session.run(ARFaceTrackingConfiguration())
-        return view
+    func makeUIViewController(context: Context) -> CameraViewController {
+        let controller = CameraController(sessionConfig: SessionConfig(apiToken: token))
+        controller.groupIDs = [group]
+        return CameraViewController(cameraController: controller)
     }
 
-    func updateUIView(_ view: ARSCNView, context: Context) {
-        if context.coordinator.effects != effects {
-            context.coordinator.effects = effects
-            context.coordinator.refresh()
-        }
-    }
-
-    static func dismantleUIView(_ view: ARSCNView, coordinator: Coordinator) {
-        view.session.pause()
-        view.delegate = nil
-    }
-
-    final class Coordinator: NSObject, ARSCNViewDelegate {
-        weak var view: ARSCNView?
-        var effects: Set<Effect> = []
-        private let overlayName = "funny-overlay"
-
-        func renderer(_ renderer: SCNSceneRenderer, didAdd node: SCNNode, for anchor: ARAnchor) {
-            guard anchor is ARFaceAnchor else { return }
-            DispatchQueue.main.async { [weak self] in self?.refresh() }
-        }
-
-        func refresh() {
-            guard let view, let face = view.session.currentFrame?.anchors.compactMap({ $0 as? ARFaceAnchor }).first,
-                  let node = view.node(for: face) else { return }
-            node.childNode(withName: overlayName, recursively: false)?.removeFromParentNode()
-            let overlay = SCNNode()
-            overlay.name = overlayName
-            let l = face.leftEyeTransform.columns.3
-            let r = face.rightEyeTransform.columns.3
-            for effect in Effect.allCases where effects.contains(effect) {
-                addEffect(effect, to: overlay, leftEye: SCNVector3(l.x,l.y,l.z),
-                          rightEye: SCNVector3(r.x,r.y,r.z))
-            }
-            node.addChildNode(overlay)
-        }
-    }
+    func updateUIViewController(_ viewController: CameraViewController, context: Context) {}
 }
